@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>镜像转存控制台</title>
+    <meta name="description" content="Cloudflare Workers 上的 Docker 镜像转存控制台" />
+    <link rel="preconnect" href="https://rsms.me/" />
+    <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="aurora" aria-hidden="true">
+      <span class="blob b1"></span>
+      <span class="blob b2"></span>
+      <span class="grid-overlay"></span>
+    </div>
+
+    <main id="login-view" class="login-shell hidden">
+      <section class="login-card">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M6 11.5 16 6l10 5.5v9L16 26 6 20.5v-9Z" stroke="currentColor" stroke-width="1.7" />
+              <path d="M6 11.5 16 17l10-5.5M16 17v9" stroke="currentColor" stroke-width="1.7" />
+              <circle cx="16" cy="17" r="2.2" fill="currentColor" />
+            </svg>
+          </div>
+          <div>
+            <h1>镜像转存控制台</h1>
+            <p>Cloudflare Workers · GitHub Actions · 阿里云 ACR</p>
+          </div>
+        </div>
+
+        <p class="login-lead">
+          每次转存都会把主仓库克隆成 <code>仓库名-序号</code> 的临时仓库，跑完即删。
+          凭据使用 AES-256-GCM 加密后写入 D1。
+        </p>
+
+        <a id="github-login" class="btn btn-github hidden" href="/auth/github">
+          <svg viewBox="0 0 16 16" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.4 7.4 0 0 1 2-.27c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+          </svg>
+          使用 GitHub 登录
+        </a>
+
+        <div class="divider"><span>或使用管理员密码</span></div>
+
+        <form id="login-form" class="stack">
+          <label class="field">
+            <span>用户名</span>
+            <input name="username" autocomplete="username" value="root" required />
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <input name="password" type="password" autocomplete="current-password" placeholder="••••••••" required />
+          </label>
+          <button class="btn btn-primary" type="submit">进入控制台</button>
+          <p id="login-error" class="form-error hidden"></p>
+        </form>
+
+        <p class="login-foot">
+          本地管理员登录会进入 <strong>演示模式</strong>：完整模拟 Fork → 触发 → 清理，不消耗真实资源。
+        </p>
+      </section>
+    </main>
+
+    <main id="app-view" class="app-shell hidden">
+      <header class="topbar">
+        <div class="brand small">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="M6 11.5 16 6l10 5.5v9L16 26 6 20.5v-9Z" stroke="currentColor" stroke-width="1.7" />
+              <path d="M6 11.5 16 17l10-5.5M16 17v9" stroke="currentColor" stroke-width="1.7" />
+              <circle cx="16" cy="17" r="2.2" fill="currentColor" />
+            </svg>
+          </div>
+          <div>
+            <h1 id="app-name">镜像转存控制台</h1>
+            <p>Workers 控制平面</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="demo-badge" class="pill pill-demo hidden">演示模式</span>
+          <div class="user-chip">
+            <img id="user-avatar" alt="" class="hidden" />
+            <span id="user-initial" class="avatar-fallback">R</span>
+            <span id="user-name">root</span>
+          </div>
+          <button id="logout-btn" class="btn btn-ghost btn-sm">退出</button>
+        </div>
+      </header>
+
+      <section class="hero">
+        <div>
+          <h2>把镜像搬到阿里云，一条流水线跑完</h2>
+          <p>Fork 主仓库 → 注入加密 Secrets → 触发 Actions → 推送 ACR → 删除临时仓库。</p>
+        </div>
+        <div class="stats">
+          <div class="stat"><b id="stat-total">0</b><span>任务总数</span></div>
+          <div class="stat"><b id="stat-active">0</b><span>进行中</span></div>
+          <div class="stat"><b id="stat-cleaned">0</b><span>已清理仓库</span></div>
+        </div>
+      </section>
+
+      <section class="grid">
+        <div class="col left">
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h3>主仓库配置</h3>
+                <p>每次转存都会从它 Fork 一份临时仓库</p>
+              </div>
+              <span class="tag">template</span>
+            </header>
+            <form id="settings-form" class="stack">
+              <div class="row two">
+                <label class="field">
+                  <span>仓库 owner</span>
+                  <input name="mainOwner" placeholder="例如 octocat" required />
+                </label>
+                <label class="field">
+                  <span>仓库名</span>
+                  <input name="mainRepo" placeholder="docker_image_pusher" required />
+                </label>
+              </div>
+              <div class="row two">
+                <label class="field">
+                  <span>分支</span>
+                  <input name="branch" placeholder="main" />
+                </label>
+                <label class="field">
+                  <span>Workflow 文件</span>
+                  <input name="workflow" placeholder="api_hook.yaml" />
+                </label>
+              </div>
+              <details class="advanced">
+                <summary>高级：workflow 输入参数名</summary>
+                <div class="row two">
+                  <label class="field">
+                    <span>源镜像参数</span>
+                    <input name="inputSource" placeholder="source_image" />
+                  </label>
+                  <label class="field">
+                    <span>目标镜像参数</span>
+                    <input name="inputTarget" placeholder="target_image" />
+                  </label>
+                </div>
+              </details>
+              <label class="check">
+                <input type="checkbox" name="keepRepo" />
+                <span>保留临时仓库（默认跑完自动删除）</span>
+              </label>
+              <button class="btn btn-soft" type="submit">保存主仓库配置</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <header class="card-head">
+              <div>
+                <h3>凭据（加密存储）</h3>
+                <p>AES-256-GCM 加密后写入 D1，前端只显示掩码</p>
+              </div>
+              <span class="tag tag-lock">encrypted</span>
+            </header>
+
+            <div class="subhead">
+              <h4>GitHub 账号</h4>
+              <span class="hint">可添加多个，转存时选择</span>
+            </div>
+            <div id="profile-github" class="profile-list"></div>
+
+            <form id="github-form" class="stack subform">
+              <div class="subhead">
+                <h4>添加 GitHub 账号</h4>
+                <span class="hint">需 repo + workflow + delete_repo</span>
+              </div>
+              <div class="row two">
+                <label class="field">
+                  <span>名称</span>
+                  <input name="label" placeholder="个人账号 / 公司账号" />
+                </label>
+                <label class="field">
+                  <span>Personal Access Token</span>
+                  <input name="token" type="password" placeholder="ghp_… 或 github_pat_…" autocomplete="off" />
+                </label>
+              </div>
+              <div class="row actions">
+                <button class="btn btn-soft btn-sm" type="submit">添加账号</button>
+              </div>
+            </form>
+
+            <div class="subhead" style="margin-top: 22px">
+              <h4>阿里云仓库</h4>
+              <span class="hint">可添加多个，转存时选择</span>
+            </div>
+            <div id="profile-aliyun" class="profile-list"></div>
+
+            <form id="aliyun-form" class="stack subform">
+              <div class="subhead">
+                <h4>添加阿里云仓库</h4>
+                <span class="hint">用于写入临时仓库 Secrets</span>
+              </div>
+              <label class="field">
+                <span>名称</span>
+                <input name="label" placeholder="杭州主账号 / 备用命名空间" />
+              </label>
+              <div class="row two">
+                <label class="field">
+                  <span>Registry</span>
+                  <input name="registry" placeholder="registry.cn-hangzhou.aliyuncs.com" />
+                </label>
+                <label class="field">
+                  <span>命名空间</span>
+                  <input name="namespace" placeholder="my-namespace" />
+                </label>
+              </div>
+              <div class="row two">
+                <label class="field">
+                  <span>用户名</span>
+                  <input name="username" placeholder="阿里云账号或 RAM 用户" autocomplete="off" />
+                </label>
+                <label class="field">
+                  <span>密码</span>
+                  <input name="password" type="password" placeholder="ACR 访问凭证" autocomplete="new-password" />
+                </label>
+              </div>
+              <details class="advanced">
+                <summary>可选：AccessKey（调用阿里云 OpenAPI）</summary>
+                <div class="row two">
+                  <label class="field">
+                    <span>AccessKey ID</span>
+                    <input name="accessKeyId" placeholder="LTAI…" autocomplete="off" />
+                  </label>
+                  <label class="field">
+                    <span>AccessKey Secret</span>
+                    <input name="accessKeySecret" type="password" placeholder="••••••••" autocomplete="new-password" />
+                  </label>
+                </div>
+              </details>
+              <div class="row actions">
+                <button class="btn btn-soft btn-sm" type="submit">添加仓库</button>
+              </div>
+            </form>
+          </article>
+        </div>
+
+        <div class="col right">
+          <article class="card card-accent">
+            <header class="card-head">
+              <div>
+                <h3>发起一次转存</h3>
+                <p>临时仓库命名：<code id="clone-preview">docker_image_pusher-0001</code></p>
+              </div>
+              <span class="tag tag-run">run</span>
+            </header>
+            <form id="run-form" class="stack">
+              <label class="field">
+                <span>源镜像</span>
+                <input name="source" placeholder="nginx:1.25  /  ghcr.io/owner/app:v1" required />
+              </label>
+              <label class="field">
+                <span>目标镜像（留空自动生成）</span>
+                <input name="target" placeholder="registry.cn-hangzhou.aliyuncs.com/ns/nginx:1.25" />
+              </label>
+              <div class="row two">
+                <label class="field">
+                  <span>GitHub 账号</span>
+                  <select name="githubId" id="github-select"></select>
+                </label>
+                <label class="field">
+                  <span>阿里云仓库</span>
+                  <select name="aliyunId" id="aliyun-select"></select>
+                </label>
+              </div>
+              <div class="field">
+                <span>目标架构</span>
+                <div class="segmented" id="arch-toggle">
+                  <label><input type="radio" name="arch" value="amd64" checked /><i>amd64</i></label>
+                  <label><input type="radio" name="arch" value="arm64" /><i>arm64</i></label>
+                </div>
+              </div>
+              <button class="btn btn-primary" type="submit">
+                <span>开始转存</span>
+                <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true">
+                  <path d="M3 8h9M8.5 4l4 4-4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </button>
+            </form>
+            <p class="micro">
+              每次转存使用所选账号，arm64 自动给目标 tag 追加 <code>-arm64</code>；
+              真实模式需要 Token 具备 <code>repo</code>、<code>workflow</code>、<code>delete_repo</code>。
+            </p>
+          </article>
+
+          <article class="card tasks-card">
+            <header class="card-head">
+              <div>
+                <h3>任务</h3>
+                <p>每 2 秒自动推进状态机</p>
+              </div>
+              <span class="tag" id="task-count">0</span>
+            </header>
+            <div id="task-list" class="task-list">
+              <p class="empty">还没有任务，先发起一次转存吧。</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <footer class="foot">
+        <span>Cloudflare Workers · D1 · Hono</span>
+        <span>凭据加密：AES-256-GCM / HKDF-SHA256</span>
+      </footer>
+    </main>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

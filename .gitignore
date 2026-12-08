@@ -1,0 +1,19 @@
+node_modules/
+.wrangler/
+.dev.vars
+dist/
+*.log
+__pycache__/
+*.png
+smoke.sh
+finish.sh
+
+# 本地部署辅助脚本（包含服务器地址与私钥路径，不入库）
+scripts/
+
+# 系统 / 编辑器缓存
+.DS_Store
+Thumbs.db
+Microsoft/
+.idea/
+.vscode/
